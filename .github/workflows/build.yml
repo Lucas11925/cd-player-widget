@@ -1,0 +1,54 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build without signing
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild build \
+            -project CDPlayer.xcodeproj \
+            -scheme CDPlayer \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO | tee build.log
+
+      - name: Pack the IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/CDPlayer.app Payload/
+          test -d Payload/CDPlayer.app/PlugIns/CDPlayerWidget.appex
+          zip -qry CDPlayer.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CDPlayer-ipa
+          path: CDPlayer.ipa
+
+      - name: Keep the log of a failed build
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
